@@ -21,6 +21,42 @@ function favicon () {
   return utils.extractFilename(config.get('application.favicon'))
 }
 
+function safeUnescapeString (str: string): string {
+  return str.replace(/\\(.)/g, (match, char) => {
+    switch (char) {
+      case 'n': return '\n'
+      case 'r': return '\r'
+      case 't': return '\t'
+      case 'b': return '\b'
+      case 'f': return '\f'
+      default: return char
+    }
+  })
+}
+
+function safeEval (code: string): any {
+  const singleQuoteMatch = code.match(/^'([^'\\]*(?:\\.[^'\\]*)*)'$/)
+  if (singleQuoteMatch !== null) {
+    return safeUnescapeString(singleQuoteMatch[1])
+  }
+
+  const doubleQuoteMatch = code.match(/^"([^"\\]*(?:\\.[^"\\]*)*)"$/)
+  if (doubleQuoteMatch !== null) {
+    return safeUnescapeString(doubleQuoteMatch[1])
+  }
+
+  const backtickMatch = code.match(/^`([^`\\]*(?:\\.[^`\\]*)*)`$/)
+  if (backtickMatch !== null && !code.includes('${')) {
+    return safeUnescapeString(backtickMatch[1])
+  }
+
+  if (/^[0-9+\-*/%().\s]+$/.test(code)) {
+    return eval(code) // eslint-disable-line no-eval
+  }
+
+  throw new Error('Unsafe code expression')
+}
+
 export function getUserProfile () {
   return async (req: Request, res: Response, next: NextFunction) => {
     let template: string
@@ -58,12 +94,12 @@ export function getUserProfile () {
         if (!code) {
           throw new Error('Username is null')
         }
-        username = eval(code) // eslint-disable-line no-eval
+        username = safeEval(code)
       } catch (err) {
-        username = '\\' + username
+        username = '\\\\' + username
       }
     } else {
-      username = '\\' + username
+      username = '\\\\' + username
     }
 
     const themeKey = config.get<string>('application.theme') as keyof typeof themes
